@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Proxy Switch</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <span class="status-dot" id="statusDot"></span>
+        <div class="brand-text">
+          <h1 class="title">Proxy Switch</h1>
+          <p class="subtitle" id="statusLabel">Отключено</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn-test" id="testBtn" title="Проверить подключение">Тест</button>
+        <label class="toggle" aria-label="Включить или выключить прокси">
+          <input type="checkbox" id="masterToggle">
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="section">
+        <div class="section-header">
+          <span class="section-title">Прокси-серверы</span>
+          <button type="button" class="btn-text" id="toggleAddBtn">+ Добавить</button>
+        </div>
+
+        <form class="add-form hidden" id="addForm">
+          <div class="form-row">
+            <select id="schemeInput" class="input select" aria-label="Протокол">
+              <option value="http">HTTP</option>
+              <option value="https">HTTPS</option>
+              <option value="socks5">SOCKS5</option>
+              <option value="socks4">SOCKS4</option>
+            </select>
+            <input type="text" id="nameInput" class="input" placeholder="Название (опц.)">
+          </div>
+
+          <div class="form-row host-row">
+            <input type="text" id="hostInput" class="input" placeholder="IP или хост (напр. 1.2.3.4:8080)" required>
+            <input type="number" id="portInput" class="input port-input" placeholder="Порт" min="1" max="65535" required>
+          </div>
+
+          <div class="form-row">
+            <input type="text" id="userInput" class="input" placeholder="Логин (опц.)" autocomplete="off">
+            <input type="password" id="passInput" class="input" placeholder="Пароль (опц.)" autocomplete="off">
+          </div>
+
+          <p class="form-error hidden" id="formError"></p>
+
+          <div class="form-actions">
+            <button type="button" class="btn-secondary" id="cancelAddBtn">Отмена</button>
+            <button type="submit" class="btn-primary">Сохранить</button>
+          </div>
+        </form>
+
+        <ul class="proxy-list" id="proxyList"></ul>
+        <p class="empty-state hidden" id="emptyState">Нет добавленных прокси</p>
+      </section>
+    </main>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
