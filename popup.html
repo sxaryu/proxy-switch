@@ -27,6 +27,41 @@
 
     <main class="content">
       <section class="section">
+        <div class="mode-switch" role="tablist" aria-label="Режим работы прокси">
+          <button type="button" class="mode-btn" id="modeAllBtn" data-mode="all" role="tab">Все сайты</button>
+          <button type="button" class="mode-btn" id="modeSelectedBtn" data-mode="selected" role="tab">По сайтам</button>
+        </div>
+
+        <div class="site-card" id="currentSiteCard">
+          <div class="site-card-info">
+            <span class="site-host" id="currentSiteHost">—</span>
+            <span class="site-status" id="currentSiteStatus"></span>
+          </div>
+          <label class="toggle toggle-sm" id="siteToggleWrap" aria-label="Прокси для текущего сайта">
+            <input type="checkbox" id="siteToggle">
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+
+        <div class="section-header">
+          <span class="section-title" id="sitesSectionTitle">Исключения</span>
+          <button type="button" class="btn-text" id="toggleAddSiteBtn">+ Сайт</button>
+        </div>
+
+        <form class="add-site-form hidden" id="addSiteForm">
+          <div class="form-row">
+            <input type="text" id="siteInput" class="input" placeholder="example.com или URL" required>
+            <button type="submit" class="btn-primary btn-compact">Ок</button>
+            <button type="button" class="btn-secondary btn-compact" id="cancelAddSiteBtn" title="Отмена">×</button>
+          </div>
+          <p class="form-error hidden" id="siteFormError"></p>
+        </form>
+
+        <ul class="site-list" id="siteList"></ul>
+        <p class="site-empty hidden" id="siteEmpty"></p>
+      </section>
+
+      <section class="section">
         <div class="section-header">
           <span class="section-title">Прокси-серверы</span>
           <button type="button" class="btn-text" id="toggleAddBtn">+ Добавить</button>
@@ -67,6 +102,7 @@
     </main>
   </div>
 
+  <script src="shared.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -1,13 +1,23 @@
-const STORAGE_KEYS = {
-  ENABLED: 'proxyEnabled',
-  ACTIVE_ID: 'activeProxyId',
-  PROXIES: 'proxies'
-};
-
 const masterToggle = document.getElementById('masterToggle');
 const testBtn = document.getElementById('testBtn');
 const statusDot = document.getElementById('statusDot');
 const statusLabel = document.getElementById('statusLabel');
+
+const modeAllBtn = document.getElementById('modeAllBtn');
+const modeSelectedBtn = document.getElementById('modeSelectedBtn');
+const currentSiteHost = document.getElementById('currentSiteHost');
+const currentSiteStatus = document.getElementById('currentSiteStatus');
+const siteToggleWrap = document.getElementById('siteToggleWrap');
+const siteToggle = document.getElementById('siteToggle');
+const sitesSectionTitle = document.getElementById('sitesSectionTitle');
+const toggleAddSiteBtn = document.getElementById('toggleAddSiteBtn');
+const addSiteForm = document.getElementById('addSiteForm');
+const siteInput = document.getElementById('siteInput');
+const cancelAddSiteBtn = document.getElementById('cancelAddSiteBtn');
+const siteFormError = document.getElementById('siteFormError');
+const siteList = document.getElementById('siteList');
+const siteEmpty = document.getElementById('siteEmpty');
+
 const toggleAddBtn = document.getElementById('toggleAddBtn');
 const cancelAddBtn = document.getElementById('cancelAddBtn');
 const addForm = document.getElementById('addForm');
@@ -24,21 +34,40 @@ const emptyState = document.getElementById('emptyState');
 let state = {
   enabled: false,
   activeId: null,
-  proxies: []
+  proxies: [],
+  mode: PROXY_MODES.ALL,
+  includedSites: [],
+  excludedSites: []
 };
+let currentHost = '';
 let editingId = null;
 let testStatus = null; // { ok: boolean, text: string } | null
 
+function getActiveListKey() {
+  return state.mode === PROXY_MODES.SELECTED ? 'includedSites' : 'excludedSites';
+}
+
 async function loadState() {
-  const data = await chrome.storage.local.get([
-    STORAGE_KEYS.ENABLED,
-    STORAGE_KEYS.ACTIVE_ID,
-    STORAGE_KEYS.PROXIES
+  const [data, tabs] = await Promise.all([
+    chrome.storage.local.get([
+      STORAGE_KEYS.ENABLED,
+      STORAGE_KEYS.ACTIVE_ID,
+      STORAGE_KEYS.PROXIES,
+      STORAGE_KEYS.MODE,
+      STORAGE_KEYS.INCLUDED_SITES,
+      STORAGE_KEYS.EXCLUDED_SITES
+    ]),
+    chrome.tabs.query({ active: true, currentWindow: true })
   ]);
+
+  currentHost = extractTabDomain(tabs[0]?.url);
   state = {
     enabled: Boolean(data[STORAGE_KEYS.ENABLED]),
     activeId: data[STORAGE_KEYS.ACTIVE_ID] || null,
-    proxies: Array.isArray(data[STORAGE_KEYS.PROXIES]) ? data[STORAGE_KEYS.PROXIES] : []
+    proxies: Array.isArray(data[STORAGE_KEYS.PROXIES]) ? data[STORAGE_KEYS.PROXIES] : [],
+    mode: data[STORAGE_KEYS.MODE] === PROXY_MODES.SELECTED ? PROXY_MODES.SELECTED : PROXY_MODES.ALL,
+    includedSites: Array.isArray(data[STORAGE_KEYS.INCLUDED_SITES]) ? data[STORAGE_KEYS.INCLUDED_SITES] : [],
+    excludedSites: Array.isArray(data[STORAGE_KEYS.EXCLUDED_SITES]) ? data[STORAGE_KEYS.EXCLUDED_SITES] : []
   };
   render();
 }
@@ -48,9 +77,84 @@ async function saveState(patch) {
   await chrome.storage.local.set({
     [STORAGE_KEYS.ENABLED]: state.enabled,
     [STORAGE_KEYS.ACTIVE_ID]: state.activeId,
-    [STORAGE_KEYS.PROXIES]: state.proxies
+    [STORAGE_KEYS.PROXIES]: state.proxies,
+    [STORAGE_KEYS.MODE]: state.mode,
+    [STORAGE_KEYS.INCLUDED_SITES]: state.includedSites,
+    [STORAGE_KEYS.EXCLUDED_SITES]: state.excludedSites
   });
   render();
+}
+
+function renderSiteSection(isRunning) {
+  const isSelectedMode = state.mode === PROXY_MODES.SELECTED;
+  modeAllBtn.classList.toggle('active', !isSelectedMode);
+  modeAllBtn.setAttribute('aria-selected', String(!isSelectedMode));
+  modeSelectedBtn.classList.toggle('active', isSelectedMode);
+  modeSelectedBtn.setAttribute('aria-selected', String(isSelectedMode));
+
+  const listKey = getActiveListKey();
+  const sites = state[listKey];
+
+  if (!currentHost) {
+    currentSiteHost.textContent = 'Системная страница';
+    currentSiteStatus.textContent = 'Прокси не применяется';
+    currentSiteStatus.classList.remove('proxied');
+    siteToggleWrap.classList.add('hidden');
+  } else {
+    const proxied = isHostProxied(currentHost, state.mode, state.includedSites, state.excludedSites);
+    const matchedRule = findMatchingRule(currentHost, sites);
+
+    currentSiteHost.textContent = currentHost;
+    siteToggleWrap.classList.remove('hidden');
+    siteToggle.checked = proxied;
+
+    let statusText;
+    if (isRunning) {
+      statusText = proxied ? 'Через прокси' : 'Напрямую';
+    } else {
+      statusText = proxied ? 'Включён (прокси на паузе)' : 'Напрямую';
+    }
+    if (matchedRule && matchedRule !== currentHost) {
+      statusText += ` · ${matchedRule}`;
+    }
+
+    currentSiteStatus.textContent = statusText;
+    currentSiteStatus.classList.toggle('proxied', isRunning && proxied);
+  }
+
+  const countSuffix = sites.length > 0 ? ` (${sites.length})` : '';
+  sitesSectionTitle.textContent = isSelectedMode
+    ? `Сайты через прокси${countSuffix}`
+    : `Исключения (напрямую)${countSuffix}`;
+
+  siteList.innerHTML = '';
+  const hasSites = sites.length > 0;
+  siteEmpty.classList.toggle('hidden', hasSites);
+  if (!hasSites) {
+    siteEmpty.textContent = isSelectedMode
+      ? 'Список пуст — включи текущий сайт или добавь домен'
+      : 'Нет исключений — прокси работает на всех сайтах';
+  }
+
+  const currentMatch = findMatchingRule(currentHost, sites);
+  for (const domain of sites) {
+    const li = document.createElement('li');
+    li.className = 'site-chip' + (domain === currentMatch ? ' current' : '');
+
+    const text = document.createElement('span');
+    text.className = 'site-chip-text';
+    text.textContent = domain;
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'site-chip-del';
+    delBtn.title = `Удалить ${domain}`;
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', () => removeSite(domain));
+
+    li.append(text, delBtn);
+    siteList.appendChild(li);
+  }
 }
 
 function render() {
@@ -74,6 +178,8 @@ function render() {
   } else {
     statusLabel.textContent = 'Отключено';
   }
+
+  renderSiteSection(isRunning);
 
   proxyList.innerHTML = '';
   emptyState.classList.toggle('hidden', state.proxies.length > 0);
@@ -131,6 +237,38 @@ function render() {
     li.append(info, actions);
     li.addEventListener('click', () => selectProxy(proxy.id));
     proxyList.appendChild(li);
+  }
+}
+
+function setMode(mode) {
+  if (state.mode === mode) return;
+  toggleAddSiteForm(false);
+  saveState({ mode });
+}
+
+function removeSite(domain) {
+  const listKey = getActiveListKey();
+  const nextList = state[listKey].filter((item) => item !== domain);
+  saveState({ [listKey]: nextList });
+}
+
+function showSiteFormError(msg) {
+  siteFormError.textContent = msg;
+  siteFormError.classList.remove('hidden');
+}
+
+function clearSiteFormError() {
+  siteFormError.textContent = '';
+  siteFormError.classList.add('hidden');
+}
+
+function toggleAddSiteForm(show) {
+  addSiteForm.classList.toggle('hidden', !show);
+  toggleAddSiteBtn.classList.toggle('hidden', show);
+  clearSiteFormError();
+  if (show) {
+    addSiteForm.reset();
+    siteInput.focus();
   }
 }
 
@@ -196,6 +334,50 @@ function toggleAddForm(show, keepValues = false) {
   }
 }
 
+modeAllBtn.addEventListener('click', () => setMode(PROXY_MODES.ALL));
+modeSelectedBtn.addEventListener('click', () => setMode(PROXY_MODES.SELECTED));
+
+siteToggle.addEventListener('change', () => {
+  if (!currentHost) return;
+  const listKey = getActiveListKey();
+  const currentList = state[listKey];
+  const matchedRule = findMatchingRule(currentHost, currentList);
+  const wantProxy = siteToggle.checked;
+  const shouldBeInList = state.mode === PROXY_MODES.SELECTED ? wantProxy : !wantProxy;
+
+  let nextList;
+  if (shouldBeInList) {
+    nextList = matchedRule ? currentList : [currentHost, ...currentList];
+  } else {
+    const target = matchedRule || currentHost;
+    nextList = currentList.filter((item) => item !== target);
+  }
+  saveState({ [listKey]: nextList });
+});
+
+toggleAddSiteBtn.addEventListener('click', () => toggleAddSiteForm(true));
+cancelAddSiteBtn.addEventListener('click', () => toggleAddSiteForm(false));
+
+addSiteForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearSiteFormError();
+
+  const domain = normalizeDomain(siteInput.value);
+  if (!domain) {
+    showSiteFormError('Укажи корректный домен (напр. example.com)');
+    return;
+  }
+
+  const listKey = getActiveListKey();
+  if (state[listKey].includes(domain)) {
+    showSiteFormError('Этот сайт уже в списке');
+    return;
+  }
+
+  saveState({ [listKey]: [domain, ...state[listKey]] });
+  toggleAddSiteForm(false);
+});
+
 // Автоподстановка host:port при вставке в поле хоста
 hostInput.addEventListener('input', () => {
   const raw = hostInput.value.trim();
@@ -228,23 +410,20 @@ testBtn.addEventListener('click', async () => {
   statusLabel.classList.remove('ok', 'err');
   statusLabel.textContent = 'Проверка...';
 
-  const startedAt = performance.now();
   try {
-    const res = await fetch('https://api.ipify.org?format=json', {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(6000)
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const ms = Math.round(performance.now() - startedAt);
-    testStatus = { ok: true, text: `${data.ip} · ${ms} мс` };
-  } catch (err) {
-    const activeProxy = state.proxies.find((p) => p.id === state.activeId);
-    let text = err.name === 'TimeoutError' ? 'Таймаут' : 'Нет ответа';
-    if (activeProxy && activeProxy.scheme.startsWith('socks') && activeProxy.username) {
-      text = 'SOCKS auth не подд. в Chrome';
+    const res = await chrome.runtime.sendMessage({ type: 'TEST_PROXY' });
+    if (res && res.ok) {
+      testStatus = { ok: true, text: `${res.ip} · ${res.ms} мс` };
+    } else {
+      const activeProxy = state.proxies.find((p) => p.id === state.activeId);
+      let text = res && res.isTimeout ? 'Таймаут' : 'Нет ответа';
+      if (activeProxy && activeProxy.scheme.startsWith('socks') && activeProxy.username) {
+        text = 'SOCKS auth не подд. в Chrome';
+      }
+      testStatus = { ok: false, text };
     }
-    testStatus = { ok: false, text };
+  } catch {
+    testStatus = { ok: false, text: 'Нет ответа' };
   } finally {
     testBtn.textContent = 'Тест';
     render();
